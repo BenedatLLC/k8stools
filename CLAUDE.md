@@ -58,6 +58,7 @@ tests/
   test_quotas.py             - get_quota_summaries, the namespace view's quota lines, capture and replay (#38)
   test_routing_and_rollout.py - Service routing fields (#40) and Deployment rollout strategy (#41): summaries, report lines, replay
   test_webhooks.py           - get_webhook_configurations (#39): rules, selectors, backends, unserved resources, one namespace, replay, the report's lines, ITBench
+  test_pod_phase.py          - PodSummary phase/reason/message, replay of older captures, Succeeded and Failed pods in the composites (#48)
   test_log_decoding.py       - Log decoding at the API boundary (bytes vs str), `previous` plumbing, log redaction
   test_mcp_client.py         - MCP client tests
   test_mcp_errors.py         - Anticipated failures reach MCP clients with their reason; crashes stay generic; one-line API errors

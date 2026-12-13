@@ -194,6 +194,26 @@ def _unscheduled(pod, statuses) -> Optional[str]:
     return pod.unscheduled or _REASON_NOT_RECORDED
 
 
+NOTE_FAILED_PODS = (
+    "failed_pods are pods in phase Failed (status.reason, e.g. Evicted, and message "
+    "as the API gives them). Kubernetes keeps a Failed pod until it is deleted or "
+    "garbage-collected, and doesn't record when it failed: a pod's age is since "
+    "its creation.")
+
+
+def _failed_line(pod) -> str:
+    """A pod in phase Failed, with its status reason and message."""
+    return (f"{pod.name}: Failed" + (f" ({pod.reason})" if pod.reason else "")
+            + f", pod age {_human(pod.age)}" + (f": {pod.message}" if pod.message else ""))
+
+
+def _failed_summary(failed_pods) -> str:
+    """', 2 pods Failed (Evicted)' for a healthy workload's line."""
+    reasons = sorted({p.reason for p in failed_pods if p.reason})
+    return (f", {len(failed_pods)} pod{'s' if len(failed_pods) > 1 else ''} Failed"
+            + (f" ({', '.join(reasons)})" if reasons else ""))
+
+
 def _unscheduled_line(pod, reason: str) -> str:
     return f"{pod.name}: not scheduled for {_human(pod.age)}: {reason}"
 
@@ -804,19 +824,24 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
         hpa = autoscalers.get(label)
         pod_names = {p.name for p in pods}
         readings = [u for u in usage or [] if u.pod in pod_names]
+        # Not unhealthy in itself: an evicted pod stays after its replacement serves.
+        failed_pods = [p for p in pods if p.phase == "Failed"]
         if ready >= desired and not (waiting or failed_job or unscheduled or conditions):
             # A restart: a container running again after a termination (not a
             # Job's container that finished, nor a completed init container).
             restart = _latest([t for t in terminations if t.restart_gap is not None])
             if restart is not None and restart.finished <= _RECOVERING_WINDOW:
-                recovering.append(entry(label, kind, name, ready, desired, pods, restarts,
-                                        restart, first_pod, hpa, readings, []))
+                w = entry(label, kind, name, ready, desired, pods, restarts,
+                          restart, first_pod, hpa, readings, [])
+                w.failed_pods = [_failed_line(p) for p in failed_pods]
+                recovering.append(w)
                 return
             at_max = hpa is not None and hpa.current_replicas >= hpa.max_replicas
             peak = max((u.memory_percent_of_limit for u in readings
                         if u.memory_percent_of_limit is not None), default=None)
             healthy_lines.append(f"{label} {ready}/{desired}"
                                  + (f", {restarts} restarts" if restarts else "")
+                                 + (_failed_summary(failed_pods) if failed_pods else "")
                                  + (f", HPA at max {hpa.max_replicas}" if at_max else "")
                                  + (f", memory at {peak}% of limit"
                                     if peak is not None and peak >= _NEAR_LIMIT_PERCENT else ""))
@@ -825,6 +850,7 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
                   readings, init_pending)
         w.unscheduled, w.claims, w.conditions = list(unscheduled), list(claims), conditions
         w.placement = placement
+        w.failed_pods = [_failed_line(p) for p in failed_pods]
         for reason in set(unscheduled.values()):
             unschedulable.setdefault(reason, []).append(label)
         entries.append(w)
@@ -856,6 +882,10 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
         assess(f"{kind}/{name}", kind, name, ready, desired, grouped.get((kind, name), []),
                conditions)
     for pod in standalone:
+        if pod.phase == "Succeeded":  # it ran to completion, as it was meant to
+            healthy_lines.append(f"Pod/{pod.name} Succeeded"
+                                 + (f", {pod.restarts} restarts" if pod.restarts else ""))
+            continue
         assess(f"Pod/{pod.name}", None, pod.name, pod.ready_containers,
                pod.total_containers, [pod], [])
 
@@ -914,6 +944,9 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
         result.notes.append(NOTE_MATCHED_BY_NAME)
     if any(w.placement for w in entries):
         result.notes.append(NOTE_PLACEMENT)
+    if any(w.failed_pods for w in entries + recovering) \
+            or any(" Failed" in line for line in healthy_lines):
+        result.notes.append(NOTE_FAILED_PODS)
     if recovering:
         result.notes.append(NOTE_RECOVERING)
     if usage_unavailable:
@@ -1210,10 +1243,14 @@ def workload_report(api, name: str, namespace: str = "default", kind: Optional[s
             report.claims.extend(c for c in unbound_claims().get(pod.name, [])
                                  if c not in report.claims)
             report.placement.append(_placement_line(api, pod, namespace, nodes()))
+        if pod.phase == "Failed":
+            report.failed_pods.append(_failed_line(pod))
         report.instances.extend(instance(pod, s) for s in statuses_by_pod[pod.name].containers)
         report.init_instances.extend(instance(pod, s) for s in pending_init(pod))
     if report.placement:
         report.notes.append(NOTE_PLACEMENT)
+    if report.failed_pods:
+        report.notes.append(NOTE_FAILED_PODS)
     if any(st.init_containers is None for st in statuses_by_pod.values()):
         report.notes.append(NOTE_INIT_NOT_RECORDED)
     elif report.init_instances:
