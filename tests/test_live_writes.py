@@ -19,7 +19,7 @@ import uuid
 import pytest
 from kubernetes import client
 
-from k8stools import k8s_tools
+from k8stools import composites, k8s_tools
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("K8STOOLS_LIVE_WRITE") != "1",
@@ -238,3 +238,61 @@ def test_a_webhook_the_namespace_selects_and_one_whose_rules_match_nothing(apis,
     finally:
         admission.delete_mutating_webhook_configuration(config)
         k8s_tools.ADMISSION_V1_API = None
+
+
+BUSYBOX_IMAGE = "busybox:1.36"
+
+
+def _bare_pod(name, spec):
+    return client.V1Pod(metadata=client.V1ObjectMeta(name=name), spec=spec)
+
+
+def _run(name, code, **spec):
+    return client.V1PodSpec(restart_policy="Never", termination_grace_period_seconds=0,
+                            containers=[client.V1Container(
+                                name=name, image=BUSYBOX_IMAGE,
+                                command=["sh", "-c", f"exit {code}"])], **spec)
+
+
+def test_pods_that_finished_say_how(apis, namespace):
+    """#48, against the kubelet's own phases: a pod that exited 0 Succeeded, one
+    that exited 1 Failed, one past its activeDeadlineSeconds Failed with the
+    kubelet's reason and message, and a Job's pod Succeeded."""
+    core, _ = apis
+    core.create_namespaced_pod(namespace, _bare_pod("done", _run("done", 0)))
+    core.create_namespaced_pod(namespace, _bare_pod("broken", _run("broken", 1)))
+    core.create_namespaced_pod(namespace, _bare_pod("deadline", client.V1PodSpec(
+        restart_policy="Never", termination_grace_period_seconds=0,
+        active_deadline_seconds=5,
+        containers=[client.V1Container(name="pause", image=PAUSE_IMAGE)])))
+    client.BatchV1Api(k8s_tools._binding().api_client).create_namespaced_job(
+        namespace, client.V1Job(
+            metadata=client.V1ObjectMeta(name="migrate"),
+            spec=client.V1JobSpec(backoff_limit=0, template=client.V1PodTemplateSpec(
+                spec=_run("migrate", 0)))))
+
+    def finished():
+        pods = {p.name: p for p in k8s_tools.get_pod_summaries(namespace)}
+        jobs = k8s_tools.get_job_summaries(namespace)
+        done = len(pods) == 4 and all(p.phase in ("Succeeded", "Failed") for p in pods.values())
+        return pods if done and jobs and jobs[0].succeeded else None
+
+    pods = _until(finished, 180, "every pod to finish and the Job to succeed")
+    for p in pods.values():
+        print(f"\n{p.name}: {p.phase} reason={p.reason} message={p.message}")
+    [migrate] = [p for name, p in pods.items() if name.startswith("migrate-")]
+    assert migrate.phase == pods["done"].phase == "Succeeded"
+    assert (pods["broken"].phase, pods["broken"].reason) == ("Failed", None)
+    deadline = pods["deadline"]
+    assert (deadline.phase, deadline.reason) == ("Failed", "DeadlineExceeded")
+    assert "deadline" in deadline.message
+
+    h = k8s_tools.get_namespace_health(namespace)
+    print(f"\nhealthy: {h.healthy}\nfailed_pods: {h.failed_pods}")
+    assert "Pod/done Succeeded" in h.healthy
+    assert "Job/migrate 1/1" in h.healthy
+    assert sorted(w.workload for w in h.workloads) == ["Pod/broken", "Pod/deadline"]
+    assert [line.split(", pod age")[0] for line in h.failed_pods] == [
+        "Pod/broken: broken: Failed", "Pod/deadline: deadline: Failed (DeadlineExceeded)"]
+    assert h.failed_pods[1].endswith(f": {deadline.message}")
+    assert composites.NOTE_FAILED_PODS in h.notes
