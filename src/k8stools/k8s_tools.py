@@ -719,6 +719,14 @@ class PodSummary(BaseModel):
     #: Why a pod with no node isn't scheduled, from its PodScheduled condition:
     #: "Unschedulable: 0/3 nodes are available: ...". None once it has a node.
     unscheduled: Optional[str] = None
+    #: status.phase as the API gives it: Pending, Running, Succeeded, Failed or
+    #: Unknown. None if the API gave none, or a capture before 4.8.0 didn't record it.
+    phase: Optional[str] = None
+    #: status.reason when set ("Evicted", "NodeLost", "UnexpectedAdmissionError").
+    reason: Optional[str] = None
+    #: status.message when set: at most POD_MESSAGE_CHARS characters, then " ..."
+    #: when it was cut.
+    message: Optional[str] = None
     notes: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -728,6 +736,18 @@ class PodSummary(BaseModel):
         failing = self.ready_containers < self.total_containers
         self.notes = [NOTE_POD_LAST_RESTART] if failing and self.restarts and self.last_restart else []
         return self
+
+
+#: How much of a pod's status.message PodSummary keeps.
+POD_MESSAGE_CHARS = 200
+
+def _cut_message(message: Optional[str]) -> Optional[str]:
+    """A status message of at most POD_MESSAGE_CHARS, marked " ..." when cut, as
+    _clip marks a cut log line."""
+    if not message:
+        return None
+    return message if len(message) <= POD_MESSAGE_CHARS \
+        else message[:POD_MESSAGE_CHARS] + " ..."
 
 
 #: PodSummary.unscheduled for a pod the scheduler hasn't reported on yet.
@@ -752,7 +772,8 @@ def _controller_owner(metadata) -> Optional[str]:
 
 
 def get_pod_summaries(namespace: Optional[str] = None) -> list[PodSummary]:
-    """Pods, like `kubectl get pods -o wide`: ready containers, restarts,
+    """Pods, like `kubectl get pods -o wide`: phase (Running, Succeeded, Failed,
+    ...) with status reason (Evicted) and message, ready containers, restarts,
     last_restart (time since a container last terminated), age, IP, node (or why
     it has none: unscheduled), and the controlling owner ("ReplicaSet/x", "StatefulSet/x", "DaemonSet/x", "Job/x"; a
     Deployment's pods name its ReplicaSet, whose owner_deployment names the
@@ -821,6 +842,7 @@ def get_pod_summaries(namespace: Optional[str] = None) -> list[PodSummary]:
         # Extract IP and node information
         pod_ip = pod.status.pod_ip if pod.status and pod.status.pod_ip else None
         node_name = pod.spec.node_name if pod.spec and pod.spec.node_name else None
+        message = getattr(pod.status, "message", None)
 
         pod_summary = PodSummary(
             name=pod_name,
@@ -834,6 +856,9 @@ def get_pod_summaries(namespace: Optional[str] = None) -> list[PodSummary]:
             node=node_name,
             owner=_controller_owner(pod.metadata),
             unscheduled=None if node_name else _unscheduled_reason(pod.status),
+            phase=getattr(pod.status, "phase", None),
+            reason=getattr(pod.status, "reason", None),
+            message=_cut_message(message),
         )
         pod_summaries.append(pod_summary)
     
@@ -846,15 +871,17 @@ def print_pod_summaries(namespace: Optional[str] = None) -> None:
     """
     pod_summaries = get_pod_summaries(namespace)
     # Print header
-    print(f"{'NAME':<32} {'NAMESPACE':<20} {'READY':<10} {'RESTARTS':<10} {'AGE':<12} {'IP':<16} {'NODE':<24} {'OWNER':<40}")
+    print(f"{'NAME':<32} {'NAMESPACE':<20} {'READY':<10} {'PHASE':<20} {'RESTARTS':<10} {'AGE':<12} {'IP':<16} {'NODE':<24} {'OWNER':<40}")
     for pod in pod_summaries:
         ready = f"{pod.ready_containers}/{pod.total_containers}"
+        phase = (f"{pod.phase or '<none>'}"
+                 + (f" ({pod.reason})" if pod.reason else ""))
         restarts = str(pod.restarts)
         age = _format_timedelta(pod.age)
         ip = pod.ip if pod.ip else "<none>"
         node = pod.node if pod.node else "<none>"
         owner = pod.owner if pod.owner else "<none>"
-        print(f"{pod.name:<32} {pod.namespace:<20} {ready:<10} {restarts:<10} {age:<12} {ip:<16} {node:<24} {owner:<40}")
+        print(f"{pod.name:<32} {pod.namespace:<20} {ready:<10} {phase:<20} {restarts:<10} {age:<12} {ip:<16} {node:<24} {owner:<40}")
 
 def _format_timedelta(td: Optional[datetime.timedelta]) -> str:
     if td is None:
@@ -5247,6 +5274,9 @@ class WorkloadHealth(_Compact):
     #: A Deployment's failing conditions, as its controller states them:
     #: "Progressing=False (ProgressDeadlineExceeded): ...", "ReplicaFailure=True ...".
     conditions: list[str] = Field(default_factory=list)
+    #: Its pods in phase Failed, e.g. "ad-7d9f-x2k: Failed (Evicted), pod age
+    #: 3h12m: The node was low on resource: memory. ...". Not in itself unhealthy.
+    failed_pods: list[str] = Field(default_factory=list)
     last_termination: Optional[Termination] = None
     #: e.g. "limit 300Mi = request", "limit 512Mi, request 256Mi", "no limit".
     memory: Optional[str] = None
@@ -5293,6 +5323,10 @@ class NamespaceHealth(_Compact):
     #: One line per ResourceQuota, each limited resource's used/hard and percent:
     #: "ResourceQuota/mem (created 5m55s ago): limits.memory 2Gi/2Gi (100%)".
     resource_quotas: list[str] = Field(default_factory=list)
+    #: Every pod in phase Failed in the namespace, healthy workloads' included, by
+    #: workload: "Deployment/ad: ad-1-old: Failed (Evicted), pod age 1d0h: The
+    #: node was low on resource: memory. ...".
+    failed_pods: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 
@@ -5627,6 +5661,8 @@ class WorkloadReport(_Compact):
     claims: list[str] = Field(default_factory=list)
     placement: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)
+    #: As in get_namespace_health: its pods in phase Failed, with reason and message.
+    failed_pods: list[str] = Field(default_factory=list)
     containers: list[ContainerEssentials] = Field(default_factory=list)
     #: Init containers of the focus pod's spec; [] when it has none.
     init_containers: Optional[list[ContainerEssentials]] = None

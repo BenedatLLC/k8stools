@@ -74,7 +74,8 @@
         "age_seconds": 27240.0,
         "ip": "10.244.0.6",
         "node": "minikube",
-        "owner": "ReplicaSet/ad-647b4947cc"
+        "owner": "ReplicaSet/ad-647b4947cc",
+        "phase": "Running"
       },
       "labels": {
         "app": "ad",
@@ -171,7 +172,8 @@
         "age_seconds": 7200.0,
         "ip": "10.244.0.10",
         "node": "minikube",
-        "owner": null
+        "owner": null,
+        "phase": "Running"
       },
       "labels": {
         "app": "test-pod"
@@ -265,7 +267,8 @@
         "age_seconds": 86400.0,
         "ip": "10.244.0.5",
         "node": "minikube",
-        "owner": null
+        "owner": null,
+        "phase": "Running"
       },
       "labels": {
         "app": "kube-system"
@@ -327,7 +330,8 @@
         "age_seconds": 120.0,
         "ip": "10.244.0.22",
         "node": "minikube",
-        "owner": "Job/cleanup-28999999"
+        "owner": "Job/cleanup-28999999",
+        "phase": "Succeeded"
       },
       "labels": {
         "job-name": "cleanup-28999999",
@@ -394,7 +398,8 @@
         "age_seconds": 691195.0,
         "ip": "10.244.0.8",
         "node": "minikube",
-        "owner": "DaemonSet/otel-collector-agent"
+        "owner": "DaemonSet/otel-collector-agent",
+        "phase": "Running"
       },
       "labels": {
         "app.kubernetes.io/instance": "my-otel-demo",
@@ -554,7 +559,8 @@
         "age_seconds": 7198.0,
         "ip": "10.244.0.11",
         "node": "minikube",
-        "owner": "ReplicaSet/test-deployment-7d4b9c85f"
+        "owner": "ReplicaSet/test-deployment-7d4b9c85f",
+        "phase": "Running"
       },
       "labels": {
         "app": "cart",
@@ -634,7 +640,8 @@
         "age_seconds": 7198.0,
         "ip": "10.244.0.12",
         "node": "minikube",
-        "owner": "ReplicaSet/test-deployment-7d4b9c85f"
+        "owner": "ReplicaSet/test-deployment-7d4b9c85f",
+        "phase": "Running"
       },
       "labels": {
         "app": "cart",
@@ -714,7 +721,8 @@
         "age_seconds": 7198.0,
         "ip": "10.244.0.13",
         "node": "minikube",
-        "owner": "ReplicaSet/test-deployment-7d4b9c85f"
+        "owner": "ReplicaSet/test-deployment-7d4b9c85f",
+        "phase": "Running"
       },
       "labels": {
         "app": "cart",
@@ -794,7 +802,8 @@
         "age_seconds": 259190.0,
         "ip": "10.244.0.4",
         "node": "minikube",
-        "owner": "StatefulSet/postgres"
+        "owner": "StatefulSet/postgres",
+        "phase": "Running"
       },
       "labels": {
         "app": "postgres",
@@ -937,7 +946,8 @@
         "age_seconds": 691190.0,
         "ip": "10.244.0.14",
         "node": "minikube",
-        "owner": "ReplicaSet/accounting-6c9f8b7d4"
+        "owner": "ReplicaSet/accounting-6c9f8b7d4",
+        "phase": "Running"
       },
       "labels": {
         "app": "accounting",
@@ -1021,7 +1031,8 @@
         "age_seconds": 691190.0,
         "ip": "10.244.0.15",
         "node": "minikube",
-        "owner": "ReplicaSet/checkout-7b8c6d5f4"
+        "owner": "ReplicaSet/checkout-7b8c6d5f4",
+        "phase": "Running"
       },
       "labels": {
         "app": "checkout",
@@ -1102,7 +1113,8 @@
         "ip": null,
         "node": null,
         "owner": "ReplicaSet/checkout-5f6d8c9b7",
-        "unscheduled": "Unschedulable: 0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling."
+        "unscheduled": "Unschedulable: 0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.",
+        "phase": "Pending"
       },
       "labels": {
         "app": "checkout",
@@ -1152,7 +1164,8 @@
         "ip": null,
         "node": null,
         "owner": "ReplicaSet/quote-6c9d7f8b4",
-        "unscheduled": "Unschedulable: 0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims. not found"
+        "unscheduled": "Unschedulable: 0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims. not found",
+        "phase": "Pending"
       },
       "labels": {
         "app": "quote",

@@ -3,6 +3,34 @@
 All notable changes to k8stools. Versions follow [semantic versioning](https://semver.org/);
 dates are release-tag dates.
 
+## 4.8.0 — 2026-12-13
+
+### Issues fixed
+- [#48](https://github.com/BenedatLLC/k8stools/issues/48): PodSummary: add the
+  pod's phase and status reason.
+
+### Added
+- **`PodSummary` has `phase`, `reason` and `message`**, from the pod's status as
+  the API gives them: `phase` is Pending, Running, Succeeded, Failed or Unknown
+  (kubectl's STATUS column starts from it); `reason` and `message` say why, e.g.
+  `Evicted` and "The node was low on resource: memory. ...", cut to 200
+  characters and marked " ..." when cut. A finished Job's pod (`Succeeded`) no longer looks like a pod whose
+  container is down, and an eviction is stated. Captures record them; a capture
+  made before 4.8.0 replays them as None (not recorded), never as Running.
+- **`failed_pods`** in `get_namespace_health` (on each workload) and
+  `get_workload_report`: the workload's pods in phase Failed, with reason,
+  message and pod age, and a note that Kubernetes keeps a Failed pod until it is
+  deleted and doesn't record when it failed. A healthy workload's line counts
+  them: "Deployment/ad 1/1, 1 pod Failed (Evicted)". `get_namespace_health` also
+  has a `failed_pods` list of its own: every Failed pod in the namespace,
+  healthy workloads' included, each after its workload, so a program needn't
+  parse the healthy lines.
+
+### Changed
+- **`get_namespace_health`: a pod nothing owns that has `Succeeded` is healthy**
+  ("Pod/x Succeeded"), not an unhealthy workload with 0 of 1 containers ready.
+  Pods in phase Failed don't change whether a workload is healthy.
+
 ## 4.7.0 — 2026-11-21
 
 ### Issues fixed

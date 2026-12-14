@@ -93,6 +93,8 @@ def test_get_pod_summaries():
         assert isinstance(pod.restarts, int)
         assert pod.last_restart is None or isinstance(pod.last_restart, datetime.timedelta)
         assert isinstance(pod.age, datetime.timedelta)
+        assert all(p.phase in ("Pending", "Running", "Succeeded", "Failed", "Unknown")
+                   for p in pods)
         assert pod.ip is None or isinstance(pod.ip, str)
         assert pod.node is None or isinstance(pod.node, str)
         

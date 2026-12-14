@@ -95,6 +95,23 @@ def test_spec_and_status_name_the_same_containers(state):
         assert spec == statuses and len(spec) == pod.total_containers, pod.name
 
 
+def test_each_pods_phase_agrees_with_its_containers(state):
+    """Pending: no node, or no container started. Succeeded: every container
+    exited 0. Running: a node, and a container running (#48)."""
+    for pod in state.get_pod_summaries():
+        states = [s.state for s in
+                  state.get_pod_container_statuses(pod.name, pod.namespace).containers]
+        if pod.phase == "Pending":
+            assert pod.node is None or not any(
+                isinstance(s, k8s_tools.ContainerStateRunning) for s in states), pod.name
+        elif pod.phase == "Succeeded":
+            assert states and all(isinstance(s, k8s_tools.ContainerStateTerminated)
+                                  and s.exit_code == 0 for s in states), pod.name
+        else:
+            assert pod.phase == "Running" and pod.node, pod.name
+            assert any(isinstance(s, k8s_tools.ContainerStateRunning) for s in states), pod.name
+
+
 def test_every_pod_with_init_containers_reports_them(state):
     """#24: answers said "no init containers" when the pod had one."""
     reported = 0
