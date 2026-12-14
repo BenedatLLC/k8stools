@@ -3,7 +3,7 @@
 All notable changes to k8stools. Versions follow [semantic versioning](https://semver.org/);
 dates are release-tag dates.
 
-## 4.8.0 — unreleased
+## 4.8.0 — 2026-12-13
 
 ### Issues fixed
 - [#48](https://github.com/BenedatLLC/k8stools/issues/48): PodSummary: add the
