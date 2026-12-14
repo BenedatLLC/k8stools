@@ -13,7 +13,8 @@ from k8stools.k8s_tools import (ContainerStateRunning, ContainerStateTerminated,
                                 POD_MESSAGE_CHARS, PodSummary)
 from k8stools.mock_state import CAPTURE_VERSION, MockState, encode_model
 
-from test_composites import NOW, _ago, _deployment, _pod, _replicaset, _state, _status
+from test_composites import (NOW, _ago, _crashing, _deployment, _pod, _replicaset, _state,
+                             _status)
 
 UTC = datetime.timezone.utc
 EVICTED = ("The node was low on resource: memory. Threshold quantity: 100Mi, "
@@ -53,9 +54,22 @@ def test_phase_reason_and_message_come_from_the_pod_status(live):
         ("Failed", "Evicted", EVICTED)
 
 
-def test_a_long_message_is_cut(live):
+def test_a_long_message_is_cut_and_says_so(live):
     [pod] = live(_live_pod("ad-x", "Failed", "Evicted", "x" * 1000)).values()
+    assert pod.message == "x" * POD_MESSAGE_CHARS + " ..."
+
+
+def test_a_message_that_fits_is_not_marked(live):
+    [pod] = live(_live_pod("ad-x", "Failed", "Evicted", "x" * POD_MESSAGE_CHARS)).values()
     assert pod.message == "x" * POD_MESSAGE_CHARS
+
+
+def test_phase_unknown_is_given_as_the_api_gives_it(live):
+    """A node that stopped reporting: the kubelet can't say what its pods are doing."""
+    [pod] = live(_live_pod("web", "Unknown", "NodeLost",
+                           "Node minikube which was running pod web is unresponsive")).values()
+    assert (pod.phase, pod.reason) == ("Unknown", "NodeLost")
+    assert pod.message.startswith("Node minikube")
 
 
 def test_a_status_without_them_gives_none(live):
@@ -156,11 +170,41 @@ def test_a_failed_pod_is_named_with_its_reason_and_message(evicted):
     assert NOTE_FAILED_PODS in h.notes
 
 
+def test_the_result_lists_every_failed_pod_by_workload(evicted):
+    """One place to look, healthy workloads' pods included: no parsing their lines."""
+    assert namespace_health(evicted, "default").failed_pods == [
+        f"Deployment/ad: ad-1-old: Failed (Evicted), pod age 1d0h: {EVICTED}",
+        f"Pod/debug: debug: Failed (Evicted), pod age 1d0h: {EVICTED}"]
+
+
+def test_a_recovering_workload_names_its_failed_pods():
+    state = _state(
+        deployments=[_deployment("ad", 1, 1)],
+        replicasets=[_replicaset("ad-1", "ad")],
+        pods=[_with_phase(_pod("ad-1-old", "ReplicaSet/ad-1", _evicted("ad-1-old")),
+                          "Failed", "Evicted", EVICTED),
+              _with_phase(_pod("ad-1-new", "ReplicaSet/ad-1",
+                               _crashing("ad-1-new", "ad", gap=10, restarts=1), 1, ready=1),
+                          "Running")])
+    h = namespace_health(state, "default")
+    [ad] = h.recovering
+    assert ad.failed_pods == [f"ad-1-old: Failed (Evicted), pod age 1d0h: {EVICTED}"]
+    assert h.failed_pods == [f"Deployment/ad: {ad.failed_pods[0]}"]
+    assert NOTE_FAILED_PODS in h.notes
+
+
+def test_an_unknown_pod_is_not_a_failed_one():
+    state = _state(pods=[_with_phase(_pod("web", None, _evicted("web")), "Unknown", "NodeLost")])
+    h = namespace_health(state, "default")
+    assert [w.workload for w in h.workloads] == ["Pod/web"]
+    assert not h.failed_pods and not h.workloads[0].failed_pods
+
+
 def test_no_failed_pods_no_note():
     h = namespace_health(_state(pods=[_with_phase(_pod("migrate", None, _done("migrate")),
                                                   "Succeeded")]), "default")
     assert h.healthy == ["Pod/migrate Succeeded"]
-    assert NOTE_FAILED_PODS not in h.notes
+    assert h.failed_pods == [] and NOTE_FAILED_PODS not in h.notes
 
 
 def test_the_workload_report_lists_failed_pods(evicted):

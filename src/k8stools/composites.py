@@ -784,6 +784,7 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
     entries: list[WorkloadHealth] = []
     recovering: list[WorkloadHealth] = []
     healthy_lines: list[str] = []
+    failed_lines: list[str] = []  # every Failed pod, by workload
     unschedulable: dict[str, list[str]] = {}  # workloads by why their pods aren't scheduled
     # Read only when some pod is unscheduled, and then once.
     unbound_claims = functools.cache(lambda: _unbound_claims(api, namespace, unrecorded))
@@ -826,6 +827,7 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
         readings = [u for u in usage or [] if u.pod in pod_names]
         # Not unhealthy in itself: an evicted pod stays after its replacement serves.
         failed_pods = [p for p in pods if p.phase == "Failed"]
+        failed_lines.extend(f"{label}: {_failed_line(p)}" for p in failed_pods)
         if ready >= desired and not (waiting or failed_job or unscheduled or conditions):
             # A restart: a container running again after a termination (not a
             # Job's container that finished, nor a completed init container).
@@ -922,7 +924,8 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
         common_failures=failures,
         services_without_ready_endpoints=[_endpoint_line(e) for e in endpoints if not e.ready],
         ingress_problems=_ingress_lines(
-            _recorded(unrecorded, api.get_ingress_summaries, namespace), problems_only=True))
+            _recorded(unrecorded, api.get_ingress_summaries, namespace), problems_only=True),
+        failed_pods=sorted(failed_lines))
     policies, unavailable = _network_policies(api, namespace, unrecorded)
     if policies:
         result.network_policies = _policy_lines(policies)
@@ -944,8 +947,7 @@ def namespace_health(api, namespace: str = "default") -> NamespaceHealth:
         result.notes.append(NOTE_MATCHED_BY_NAME)
     if any(w.placement for w in entries):
         result.notes.append(NOTE_PLACEMENT)
-    if any(w.failed_pods for w in entries + recovering) \
-            or any(" Failed" in line for line in healthy_lines):
+    if result.failed_pods:
         result.notes.append(NOTE_FAILED_PODS)
     if recovering:
         result.notes.append(NOTE_RECOVERING)

@@ -14,14 +14,17 @@ dates are release-tag dates.
   the API gives them: `phase` is Pending, Running, Succeeded, Failed or Unknown
   (kubectl's STATUS column starts from it); `reason` and `message` say why, e.g.
   `Evicted` and "The node was low on resource: memory. ...", cut to 200
-  characters. A finished Job's pod (`Succeeded`) no longer looks like a pod whose
+  characters and marked " ..." when cut. A finished Job's pod (`Succeeded`) no longer looks like a pod whose
   container is down, and an eviction is stated. Captures record them; a capture
   made before 4.8.0 replays them as None (not recorded), never as Running.
 - **`failed_pods`** in `get_namespace_health` (on each workload) and
   `get_workload_report`: the workload's pods in phase Failed, with reason,
   message and pod age, and a note that Kubernetes keeps a Failed pod until it is
   deleted and doesn't record when it failed. A healthy workload's line counts
-  them: "Deployment/ad 1/1, 1 pod Failed (Evicted)".
+  them: "Deployment/ad 1/1, 1 pod Failed (Evicted)". `get_namespace_health` also
+  has a `failed_pods` list of its own: every Failed pod in the namespace,
+  healthy workloads' included, each after its workload, so a program needn't
+  parse the healthy lines.
 
 ### Changed
 - **`get_namespace_health`: a pod nothing owns that has `Succeeded` is healthy**

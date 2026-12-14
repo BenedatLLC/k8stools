@@ -724,7 +724,8 @@ class PodSummary(BaseModel):
     phase: Optional[str] = None
     #: status.reason when set ("Evicted", "NodeLost", "UnexpectedAdmissionError").
     reason: Optional[str] = None
-    #: status.message when set, at most POD_MESSAGE_CHARS characters.
+    #: status.message when set: at most POD_MESSAGE_CHARS characters, then " ..."
+    #: when it was cut.
     message: Optional[str] = None
     notes: list[str] = Field(default_factory=list)
 
@@ -739,6 +740,15 @@ class PodSummary(BaseModel):
 
 #: How much of a pod's status.message PodSummary keeps.
 POD_MESSAGE_CHARS = 200
+
+def _cut_message(message: Optional[str]) -> Optional[str]:
+    """A status message of at most POD_MESSAGE_CHARS, marked " ..." when cut, as
+    _clip marks a cut log line."""
+    if not message:
+        return None
+    return message if len(message) <= POD_MESSAGE_CHARS \
+        else message[:POD_MESSAGE_CHARS] + " ..."
+
 
 #: PodSummary.unscheduled for a pod the scheduler hasn't reported on yet.
 NOT_YET_SCHEDULED = "no scheduling decision recorded yet"
@@ -848,7 +858,7 @@ def get_pod_summaries(namespace: Optional[str] = None) -> list[PodSummary]:
             unscheduled=None if node_name else _unscheduled_reason(pod.status),
             phase=getattr(pod.status, "phase", None),
             reason=getattr(pod.status, "reason", None),
-            message=message[:POD_MESSAGE_CHARS] if message else None,
+            message=_cut_message(message),
         )
         pod_summaries.append(pod_summary)
     
@@ -5313,6 +5323,10 @@ class NamespaceHealth(_Compact):
     #: One line per ResourceQuota, each limited resource's used/hard and percent:
     #: "ResourceQuota/mem (created 5m55s ago): limits.memory 2Gi/2Gi (100%)".
     resource_quotas: list[str] = Field(default_factory=list)
+    #: Every pod in phase Failed in the namespace, healthy workloads' included, by
+    #: workload: "Deployment/ad: ad-1-old: Failed (Evicted), pod age 1d0h: The
+    #: node was low on resource: memory. ...".
+    failed_pods: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 
